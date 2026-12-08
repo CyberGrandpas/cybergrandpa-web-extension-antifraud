@@ -19,6 +19,7 @@ global:
   reset: Ripristina
   yes: Si
   no: No
+  scanning: Scansionando
 popup:
   latestUpdate: Ultimo Aggiornamento
   protectionStatus: Stato di Protezione
@@ -34,7 +35,6 @@ popup:
   packagePaid: Pago
   help: Aiuto
   billing: Fatturazione
-  scanning: Scansionando
 options:
   title: Opzioni
 wizard:
