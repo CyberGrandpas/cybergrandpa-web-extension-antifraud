@@ -5,6 +5,8 @@
 
     // Environment setup & latest features
     "lib": ["ESNext"],
+    // TypeScript 6 no longer auto-includes @types/*; list the ones the sources use
+    "types": ["chrome"],
     "target": "ESNext",
     "module": "Preserve",
     "moduleDetection": "force",

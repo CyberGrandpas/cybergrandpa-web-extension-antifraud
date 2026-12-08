@@ -19,6 +19,7 @@ global:
   reset: Resetten
   yes: Ja
   no: Nee
+  scanning: Scannen
 popup:
   latestUpdate: Laatste Update
   protectionStatus: Beschermingsstatus
@@ -34,7 +35,6 @@ popup:
   packagePaid: Betaald
   help: Hulp
   billing: Facturering
-  scanning: Scannen
 options:
   title: Opties
 wizard:
