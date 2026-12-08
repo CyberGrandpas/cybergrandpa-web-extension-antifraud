@@ -18,6 +18,7 @@
   },
   "devDependencies": {
     "@eslint/compat": "^2.1.0",
+    "@eslint/js": "^10.0.1",
     "@thedutchcoder/postcss-rem-to-px": "^0.0.2",
     "@tsconfig/svelte": "^5.0.8",
     "@types/chrome": "0.1.42",
