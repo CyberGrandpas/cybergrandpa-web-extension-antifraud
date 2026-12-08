@@ -1,0 +1,166 @@
+# Continuous integration for the CyberGrandpa browser extension.
+#
+# Blocking checks (a PR cannot be trusted unless these are green):
+#   quality  - Prettier, ESLint, svelte-check
+#   build    - production build + store zip for Chrome (MV3) and Firefox (MV2),
+#              then scripts/verify-build.mjs on the built manifest and locales
+#
+# Advisory job (always passes, reports in the run summary):
+#   advisory - bun audit and web-ext lint (the linter AMO runs on submission).
+#   Both currently report findings that need their own PRs (dependency upgrades,
+#   Firefox add-on ID). Move them into the blocking set once they are clean.
+#
+# No `${{ }}` expression is used inside a `run:` script, so there is no injection
+# surface from branch names or PR titles. Matrix values are passed through `env:`.
+name: CI
+
+on:
+  pull_request:
+    branches: ['main']
+  push:
+    branches: ['main']
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Lint and type check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Prettier and ESLint
+        run: bun run lint
+
+      - name: Svelte and TypeScript check
+        run: bun run check
+
+  build:
+    name: Build (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browser: chrome
+            zip_script: zip
+            build_dir: dist/chrome-mv3
+            manifest_version: '3'
+          - browser: firefox
+            zip_script: zip:firefox
+            build_dir: dist/firefox-mv2
+            manifest_version: '2'
+    env:
+      ZIP_SCRIPT: ${{ matrix.zip_script }}
+      BUILD_DIR: ${{ matrix.build_dir }}
+      MANIFEST_VERSION: ${{ matrix.manifest_version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build and zip
+        run: bun run "$ZIP_SCRIPT"
+
+      - name: Verify manifest, icons and locales
+        run: node scripts/verify-build.mjs "$BUILD_DIR" "$MANIFEST_VERSION"
+
+      - name: Upload store zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: extension-${{ matrix.browser }}
+          path: |
+            dist/*-${{ matrix.browser }}.zip
+            dist/*-sources.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  advisory:
+    name: Advisory (audit and web-ext lint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Dependency audit
+        run: |
+          set +e
+          bun audit > audit.txt 2>&1
+          status=$?
+          {
+            echo '### bun audit'
+            if [ "$status" -eq 0 ]; then
+              echo 'No known vulnerabilities.'
+            else
+              grep -E '^[0-9]+ vulnerabilities' audit.txt || echo 'Advisories found (see log).'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat audit.txt
+          exit 0
+
+      - name: Build Firefox
+        run: bun run build:firefox
+
+      - name: web-ext lint
+        run: |
+          set +e
+          bunx web-ext lint --source-dir dist/firefox-mv2 --self-hosted --output json > web-ext-lint.json 2> web-ext-lint.err
+          {
+            echo '### web-ext lint (Firefox build)'
+            node -e "
+              const r = JSON.parse(require('fs').readFileSync('web-ext-lint.json', 'utf8'));
+              console.log('errors: ' + r.summary.errors + ', warnings: ' + r.summary.warnings + ', notices: ' + r.summary.notices);
+              const seen = new Map();
+              for (const f of [...r.errors, ...r.warnings]) seen.set(f.code, (seen.get(f.code) ?? 0) + 1);
+              for (const [code, n] of seen) console.log('- ' + code + ' x' + n);
+            " || echo 'web-ext lint produced no parsable output.'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
